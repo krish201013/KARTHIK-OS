@@ -2,8 +2,10 @@ package com.karthik.os
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -21,22 +23,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -60,14 +58,57 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 
-/** Shared look-and-feel state: theme, wallpaper backdrop, screen size and parallax. */
+/** Global physics knobs, driven by the Settings app. Plain fields: read when an animation is created. */
+object KarthikPhysics {
+    var speed = 1f
+    var bounce = 1f
+    var squish = 1f
+    var tilt = 1f
+    var jiggle = 1f
+    var haptics = true
+    var launchAnim = true
+
+    fun apply(p: KarthikPrefs) {
+        speed = p.num("animSpeed")
+        bounce = p.num("bounce")
+        squish = p.num("squish")
+        tilt = p.num("tilt")
+        jiggle = p.num("jiggle")
+        haptics = p.on("haptics")
+        launchAnim = p.on("launchAnim")
+    }
+}
+
+/** Spring whose stiffness and bounciness follow the user's animation settings. */
+fun <T> kSpring(dampingRatio: Float = 0.8f, stiffness: Float = Spring.StiffnessMedium): SpringSpec<T> {
+    return spring<T>(
+        dampingRatio = (dampingRatio / KarthikPhysics.bounce).coerceIn(0.15f, 1.5f),
+        stiffness = (stiffness * KarthikPhysics.speed).coerceAtLeast(30f)
+    )
+}
+
+val KarthikAccents: List<Color> = listOf(
+    Color(0xFF0A84FF), Color(0xFF30D158), Color(0xFFFF9F0A),
+    Color(0xFFFF375F), Color(0xFFBF5AF2), Color(0xFF64D2FF)
+)
+
+/** Shared look-and-feel state: theme, glass parameters, wallpaper backdrop, screen size, parallax. */
 @Stable
 class KarthikEnv {
     var dark by mutableStateOf(true)
     var wallpaper by mutableStateOf<KarthikWallpaperData?>(null)
+    var backdrop by mutableStateOf<ImageBitmap?>(null)
     var screenW by mutableFloatStateOf(1080f)
     var screenH by mutableFloatStateOf(2400f)
     var parallaxMax by mutableFloatStateOf(0f)
+    var glassHighlight by mutableFloatStateOf(1f)
+    var glassBorder by mutableFloatStateOf(1f)
+    var glassRefract by mutableFloatStateOf(0.6f)
+    var glassShadow by mutableFloatStateOf(1f)
+    var glassRadius by mutableFloatStateOf(1f)
+    var wallDim by mutableFloatStateOf(0.12f)
+    var accent by mutableStateOf(KarthikAccents[0])
+    var badgeDot by mutableStateOf(false)
     var parallaxOffset: () -> Offset = { Offset.Zero }
 
     val panelText: Color
@@ -76,7 +117,36 @@ class KarthikEnv {
         get() = panelText.copy(alpha = 0.58f)
 }
 
+fun karthikApplyEnv(env: KarthikEnv, prefs: KarthikPrefs, dark: Boolean, wp: KarthikWallpaperData?, density: Density) {
+    env.dark = dark
+    env.wallpaper = wp
+    env.glassHighlight = prefs.num("glassHighlight")
+    env.glassBorder = prefs.num("glassBorder")
+    env.glassRefract = prefs.num("glassRefract")
+    env.glassShadow = prefs.num("glassShadow")
+    env.glassRadius = prefs.num("glassRadius")
+    env.wallDim = prefs.num("wallDim")
+    env.accent = KarthikAccents[prefs.num("accent").toInt().coerceIn(0, KarthikAccents.size - 1)]
+    env.badgeDot = prefs.num("badgeStyle") >= 0.5f
+    env.parallaxMax = if (prefs.parallax && wp != null) with(density) { 22.dp.toPx() } * prefs.num("parallaxStrength") else 0f
+}
+
+/** Builds the cached glass backdrop on a background thread. */
+fun karthikBuildBackdrop(wp: KarthikWallpaperData?, prefs: KarthikPrefs, dark: Boolean): ImageBitmap? {
+    if (wp == null) return null
+    return KarthikBackdrop.build(
+        wp, prefs.num("glassBlur").toInt(), prefs.num("glassSat"),
+        prefs.num("glassTint"), prefs.num("glassFrost"), dark
+    )
+}
+
 val LocalKarthikEnv = staticCompositionLocalOf { KarthikEnv() }
+
+@Composable
+fun kRound(r: Dp): Shape {
+    val env = LocalKarthikEnv.current
+    return RoundedCornerShape(r * env.glassRadius)
+}
 
 /** iOS-style continuous-corner rounded square (superellipse). */
 object KarthikSquircle : Shape {
@@ -107,17 +177,13 @@ fun Outline.toKarthikPath(): Path {
     }
 }
 
-private val karthikSatFilter: ColorFilter =
-    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) })
-
 /** Draws [img] like "ContentScale.Crop" with a little overscan so parallax never shows edges. */
 fun DrawScope.drawKarthikWallpaper(
     img: ImageBitmap,
     screenW: Float,
     screenH: Float,
     par: Offset,
-    maxShift: Float,
-    saturate: Boolean
+    maxShift: Float
 ) {
     val scale = maxOf(screenW / img.width, screenH / img.height) * 1.12f
     val dw = img.width * scale
@@ -130,22 +196,8 @@ fun DrawScope.drawKarthikWallpaper(
         srcSize = IntSize(img.width, img.height),
         dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
         dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
-        filterQuality = FilterQuality.Medium,
-        colorFilter = if (saturate) karthikSatFilter else null
+        filterQuality = FilterQuality.Low
     )
-}
-
-private val karthikNoiseBrush: Brush by lazy {
-    val s = 64
-    val px = IntArray(s * s)
-    val rnd = java.util.Random(7L)
-    for (i in px.indices) {
-        val v = rnd.nextInt(256)
-        val a = 10 + rnd.nextInt(14)
-        px[i] = (a shl 24) or (v shl 16) or (v shl 8) or v
-    }
-    val bmp = android.graphics.Bitmap.createBitmap(px, s, s, android.graphics.Bitmap.Config.ARGB_8888)
-    ShaderBrush(ImageShader(bmp.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
 }
 
 /** Holds the animated press state of one tappable surface. */
@@ -178,8 +230,9 @@ fun Modifier.squishy(
     val hasLong = onLongPress != null
     return this
         .graphicsLayer {
-            scaleX = touch.scale.value
-            scaleY = touch.scale.value
+            val sc = touch.scale.value
+            scaleX = sc
+            scaleY = 1f - (1f - sc) * 0.78f
         }
         .pointerInput(enabled, pressedScale, hasLong) {
             if (!enabled) return@pointerInput
@@ -196,12 +249,13 @@ fun Modifier.squishy(
             }
             detectTapGestures(
                 onPress = { offset ->
+                    val target = 1f - (1f - pressedScale) * KarthikPhysics.squish
                     touch.pos = offset
                     scope.launch {
                         touch.press.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
                     }
                     scope.launch {
-                        touch.scale.animateTo(pressedScale, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
+                        touch.scale.animateTo(target, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
                     }
                     tryAwaitRelease()
                     scope.launch {
@@ -218,9 +272,9 @@ fun Modifier.squishy(
 }
 
 /**
- * Liquid-glass surface: backdrop blur (cached, pre-blurred wallpaper sampled at the panel's
- * position), tint that adapts to wallpaper brightness, frost noise, specular highlight that
- * follows the finger, gradient border and an inner edge glow.
+ * Liquid-glass surface. The expensive part (blur, saturation, tint, frost) is pre-baked into one small
+ * backdrop bitmap, so each panel costs: one clipped bitmap blit, an edge-lens pass, a specular
+ * highlight that follows finger and phone tilt, and a gradient rim.
  */
 @Composable
 fun Modifier.karthikGlass(
@@ -231,13 +285,14 @@ fun Modifier.karthikGlass(
 ): Modifier {
     val env = LocalKarthikEnv.current
     val pos = remember { FloatArray(2) }
+    val shadowDp = elevation * env.glassShadow
     return this
         .shadow(
-            elevation = elevation,
+            elevation = shadowDp,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.25f),
-            spotColor = Color.Black.copy(alpha = 0.30f)
+            ambientColor = Color.Black.copy(alpha = 0.22f),
+            spotColor = Color.Black.copy(alpha = 0.28f)
         )
         .onGloballyPositioned { c ->
             val p = c.positionInRoot()
@@ -247,74 +302,84 @@ fun Modifier.karthikGlass(
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val path = outline.toKarthikPath()
-            val borderStroke = Stroke(width = 1.2.dp.toPx())
-            val innerStroke = Stroke(width = 7.dp.toPx())
+            val inset = 9.dp.toPx()
+            var ring: Path? = null
+            if (size.width > inset * 4f && size.height > inset * 4f) {
+                val innerSize = Size(size.width - 2f * inset, size.height - 2f * inset)
+                val inner = shape.createOutline(innerSize, layoutDirection, this).toKarthikPath()
+                val shifted = Path()
+                shifted.addPath(inner, Offset(inset, inset))
+                ring = Path.combine(PathOperation.Difference, path, shifted)
+            }
+            val ringPath = ring
+            val hi = env.glassHighlight
+            val bo = env.glassBorder
+            val sheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (0.17f * hi).coerceIn(0f, 0.6f)),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.06f)
+                ),
+                startY = 0f,
+                endY = size.height
+            )
+            val rim = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (0.85f * bo).coerceIn(0f, 1f)),
+                    Color.White.copy(alpha = (0.18f * bo).coerceIn(0f, 1f)),
+                    Color.White.copy(alpha = (0.04f * bo).coerceIn(0f, 1f)),
+                    Color.White.copy(alpha = (0.30f * bo).coerceIn(0f, 1f))
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+            val rimStroke = Stroke(width = 1.2.dp.toPx())
             onDrawBehind {
                 val w = size.width
                 val h = size.height
                 val dark = env.dark
-                val wp = env.wallpaper
+                val bd = env.backdrop
                 val press = touch?.press?.value ?: 0f
+                val par = env.parallaxOffset()
                 clipPath(path) {
-                    if (wp != null) {
-                        val par = env.parallaxOffset()
+                    if (bd != null) {
                         translate(left = -pos[0], top = -pos[1]) {
-                            drawKarthikWallpaper(wp.blurred, env.screenW, env.screenH, par, env.parallaxMax, true)
+                            drawKarthikWallpaper(bd, env.screenW, env.screenH, par, env.parallaxMax)
                         }
+                        val rf = env.glassRefract
+                        if (ringPath != null && rf > 0.01f) {
+                            clipPath(ringPath) {
+                                val k = 1f + 0.12f * rf
+                                withTransform({ scale(k, k, Offset(w / 2f, h / 2f)) }) {
+                                    translate(left = -pos[0], top = -pos[1]) {
+                                        drawKarthikWallpaper(bd, env.screenW, env.screenH, par, env.parallaxMax)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        drawRect(Color.Black.copy(alpha = if (dark) 0.26f else 0.14f))
+                        drawRect(Color.White.copy(alpha = if (dark) 0.10f else 0.22f))
                     }
-                    val l = wp?.luma ?: 0.35f
-                    val noBackdrop = if (wp == null) 1f else 0f
-                    val baseA = (0.05f + 0.22f * l) * (if (dark) 1.35f else 1f) + 0.08f * noBackdrop
-                    drawRect(Color.Black.copy(alpha = baseA.coerceIn(0f, 0.6f)))
-                    val frostA = (if (dark) 0.06f else 0.17f) + 0.05f * noBackdrop + 0.08f * press
-                    drawRect(Color.White.copy(alpha = frostA.coerceIn(0f, 0.6f)))
+                    if (press > 0.01f) drawRect(Color.White.copy(alpha = 0.10f * press))
                     if (frost > 0f) {
                         val panel = if (dark) Color(0xFF1C1C1E) else Color(0xFFF5F5F7)
                         drawRect(panel.copy(alpha = frost.coerceIn(0f, 0.95f)))
                     }
-                    drawRect(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.16f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.06f)
-                            )
-                        )
-                    )
-                    drawPath(path, karthikNoiseBrush, alpha = 0.5f)
+                    drawRect(sheen)
                     val tp = touch?.pos ?: Offset.Unspecified
-                    val center = if (press > 0.02f && tp != Offset.Unspecified) tp else Offset(w * 0.18f, 0f)
-                    val radius = maxOf(w, h) * 0.75f
+                    val following = press > 0.02f && tp != Offset.Unspecified
+                    val center = if (following) tp else Offset(w * (0.18f + 0.25f * par.x), h * 0.02f * (1f + par.y))
+                    val a = ((0.24f + 0.36f * press) * hi).coerceIn(0f, 0.8f)
                     drawRect(
                         Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.26f + 0.34f * press).coerceAtMost(0.7f)),
-                                Color.Transparent
-                            ),
+                            colors = listOf(Color.White.copy(alpha = a), Color.Transparent),
                             center = center,
-                            radius = radius
+                            radius = maxOf(w, h) * 0.75f
                         )
                     )
-                    drawPath(
-                        path,
-                        Color.White.copy(alpha = if (dark) 0.05f else 0.10f),
-                        style = innerStroke
-                    )
                 }
-                drawPath(
-                    path,
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.85f),
-                            Color.White.copy(alpha = 0.18f),
-                            Color.White.copy(alpha = 0.04f),
-                            Color.White.copy(alpha = 0.28f)
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(w, h)
-                    ),
-                    style = borderStroke
-                )
+                drawPath(path, rim, style = rimStroke)
             }
         }
 }

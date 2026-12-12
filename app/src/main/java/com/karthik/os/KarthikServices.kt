@@ -110,11 +110,23 @@ class KarthikParallax(context: Context) : SensorEventListener {
         oy = max(-1f, min(1f, oy))
         val target = Offset(ox, oy)
         // light low-pass so the motion never looks jittery
-        offset = Offset(
-            offset.x + (target.x - offset.x) * 0.35f,
-            offset.y + (target.y - offset.y) * 0.35f
-        )
+        val nx = offset.x + (target.x - offset.x) * 0.35f
+        val ny = offset.y + (target.y - offset.y) * 0.35f
+        if (kotlin.math.abs(nx - offset.x) > 0.002f || kotlin.math.abs(ny - offset.y) > 0.002f) {
+            offset = Offset(nx, ny)
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+}
+
+/** Pulls the notification shade down (works for normal apps holding EXPAND_STATUS_BAR). */
+fun karthikExpandNotifications(ctx: Context) {
+    try {
+        val sb = ctx.getSystemService("statusbar")
+        val cls = Class.forName("android.app.StatusBarManager")
+        cls.getMethod("expandNotificationsPanel").invoke(sb)
+    } catch (e: Throwable) {
+        // not allowed on this ROM
+    }
 }

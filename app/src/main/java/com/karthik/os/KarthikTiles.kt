@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -33,12 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,20 +57,16 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun KarthikAppIcon(cmp: String, size: Dp, modifier: Modifier = Modifier, shadowDp: Dp = 3.dp) {
     val bmp = remember(cmp, KarthikIcons.version) { KarthikIcons.find(cmp) }
-    Box(
-        modifier
-            .size(size)
-            .shadow(
-                shadowDp, KarthikSquircle, clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.3f),
-                spotColor = Color.Black.copy(alpha = 0.3f)
-            )
-            .clip(KarthikSquircle)
-    ) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (bmp != null) {
-            Image(bitmap = bmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                modifier = Modifier.requiredSize(size * (KarthikIcons.TOTAL.toFloat() / KarthikIcons.SIZE.toFloat())),
+                filterQuality = FilterQuality.Medium
+            )
         } else {
-            Box(Modifier.fillMaxSize().background(Color(0xFF8E8E93)))
+            Box(Modifier.fillMaxSize().clip(KarthikSquircle).background(Color(0xFF8E8E93)))
         }
     }
 }
@@ -113,6 +110,10 @@ fun KarthikTile(entry: KarthikEntry, size: Dp, modifier: Modifier = Modifier) {
 
 @Composable
 fun KarthikBadge(count: Int, modifier: Modifier = Modifier) {
+    if (LocalKarthikEnv.current.badgeDot) {
+        Box(modifier.size(13.dp).background(Color(0xFFFF3B30), CircleShape))
+        return
+    }
     val text = if (count > 99) "99+" else count.toString()
     Box(
         modifier
@@ -134,6 +135,7 @@ fun KarthikHomeCell(
     cellH: Dp,
     iconSize: Dp,
     showLabel: Boolean,
+    labelSp: Int,
     badge: Int,
     jiggle: Boolean,
     jiggleAngle: () -> Float,
@@ -148,7 +150,7 @@ fun KarthikHomeCell(
     val flip = if (entry.id % 2L == 0L) 1f else -1f
     val lift by animateFloatAsState(
         if (folderTarget) 1.14f else 1f,
-        spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        kSpring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
         label = "lift"
     )
     Box(
@@ -158,7 +160,7 @@ fun KarthikHomeCell(
         Column(
             Modifier
                 .graphicsLayer {
-                    rotationZ = if (jiggle) jiggleAngle() * flip else 0f
+                    rotationZ = if (jiggle) jiggleAngle() * flip * KarthikPhysics.jiggle else 0f
                     scaleX = lift
                     scaleY = lift
                 }
@@ -194,7 +196,7 @@ fun KarthikHomeCell(
                 BasicText(
                     label,
                     modifier = Modifier.width(cellW - 6.dp),
-                    style = karthikStyle(11, Color.White, FontWeight.Medium, shadow = true)
+                    style = karthikStyle(labelSp, Color.White, FontWeight.Medium, shadow = true)
                         .copy(textAlign = TextAlign.Center),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -217,7 +219,7 @@ fun KarthikPageDots(count: Int, current: Int) {
             val on = i == current
             val s by animateDpAsState(
                 if (on) 8.dp else 6.dp,
-                spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                kSpring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
                 label = "dot"
             )
             Box(
@@ -243,7 +245,7 @@ fun KarthikSearchField(
         modifier
             .fillMaxWidth()
             .height(44.dp)
-            .karthikGlass(RoundedCornerShape(22.dp), touch, elevation = 0.dp)
+            .karthikGlass(kRound(22.dp), touch, elevation = 0.dp)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

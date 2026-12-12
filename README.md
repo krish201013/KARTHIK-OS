@@ -1,9 +1,7 @@
-# Karthik OS
+# Karthik OS 2.0
 
-iOS-style Liquid Glass launcher for Android 8.0+ (Kotlin + Jetpack Compose).
+iOS-style Liquid Glass launcher + a separate "Karthik Settings" app (Android 8.0+, Kotlin + Compose).
 
-Build: push to GitHub, open Actions > "Build Karthik OS APK", download the
-`KarthikOS-debug-apk` artifact (app-debug.apk). Install it, press Home, choose Karthik OS > Always.
-No Gradle wrapper jar is needed; the workflow installs Gradle 8.9.
-# KARTHIK-OS
-# KARTHIK-OS
+Build: push to GitHub, Actions > "Build Karthik OS APK", download artifact `KarthikOS-debug-apk`.
+Install, press Home, choose Karthik OS > Always. Open "Karthik Settings" from the app list (or
+long-press empty home space > Settings) to tune glass, physics, layout, look and gestures.

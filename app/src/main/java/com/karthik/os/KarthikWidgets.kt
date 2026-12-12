@@ -271,7 +271,7 @@ private fun KarthikClockCard(now: LocalDateTime, modifier: Modifier) {
     val pattern = if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm"
     val time = now.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
     Column(
-        modifier.karthikGlass(RoundedCornerShape(26.dp)).padding(14.dp),
+        modifier.karthikGlass(kRound(26.dp)).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -335,7 +335,7 @@ private fun KarthikBatteryCard(modifier: Modifier) {
         }
     }
     Column(
-        modifier.karthikGlass(RoundedCornerShape(26.dp)).padding(14.dp),
+        modifier.karthikGlass(kRound(26.dp)).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -366,7 +366,7 @@ private fun KarthikCalendarCard(today: LocalDate) {
     val days = ym.lengthOfMonth()
     val monthName = ym.month.getDisplayName(JTextStyle.FULL, Locale.getDefault())
     Column(
-        Modifier.fillMaxWidth().karthikGlass(RoundedCornerShape(26.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().karthikGlass(kRound(26.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         BasicText(

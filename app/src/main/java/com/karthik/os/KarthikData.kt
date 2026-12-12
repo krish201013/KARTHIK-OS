@@ -1,9 +1,10 @@
 package com.karthik.os
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.room.Dao
@@ -95,45 +96,79 @@ abstract class KarthikDatabase : RoomDatabase() {
     }
 }
 
-/** Settings kept in SharedPreferences, exposed as Compose state. */
+object KarthikDefaults {
+    val all: Map<String, Float> = mapOf(
+        "iconScale" to 1f, "columns" to 4f, "rows" to 6f, "themeMode" to 0f,
+        "parallax" to 1f, "parallaxStrength" to 1f, "depth" to 1f,
+        "glassBlur" to 3f, "glassTint" to 0.5f, "glassFrost" to 0.5f, "glassSat" to 1.4f,
+        "glassHighlight" to 1f, "glassBorder" to 1f, "glassRefract" to 0.6f, "glassShadow" to 1f,
+        "glassRadius" to 1f,
+        "animSpeed" to 1f, "bounce" to 1f, "squish" to 1f, "tilt" to 1f, "wave" to 1f, "pageTilt" to 1f,
+        "jiggle" to 1f, "haptics" to 1f, "launchAnim" to 1f, "appear" to 1f,
+        "labels" to 1f, "labelSize" to 11f, "showDock" to 1f, "showDots" to 1f, "lockLayout" to 0f,
+        "iconShape" to 1f, "wallDim" to 0.12f, "overlayBlur" to 1f, "accent" to 0f,
+        "swipeDown" to 0f, "swipeUpDock" to 1f, "badgeStyle" to 0f, "resetRequested" to 0f
+    )
+    val settingKeys: Set<String> = all.keys - "resetRequested"
+}
+
+/** Every setting lives here as a float (booleans are 0/1) so one generic UI can drive them all. */
 class KarthikPrefs(context: Context) {
-    private val sp = context.getSharedPreferences("karthik_prefs", Context.MODE_PRIVATE)
+    private val sp = context.getSharedPreferences("karthik_prefs_v2", Context.MODE_PRIVATE)
+    private val nums = mutableStateMapOf<String, Float>()
+    private val dirty = HashSet<String>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val flusher = Runnable { flush() }
 
-    var iconScale by mutableFloatStateOf(sp.getFloat("iconScale", 1f))
+    var hidden by mutableStateOf<Set<String>>(emptySet())
         private set
-    var columns by mutableIntStateOf(sp.getInt("columns", 4))
-        private set
-    var rows by mutableIntStateOf(sp.getInt("rows", 6))
-        private set
-    var themeMode by mutableIntStateOf(sp.getInt("themeMode", 0))
-        private set
-    var parallax by mutableStateOf(sp.getBoolean("parallax", true))
-        private set
-    var hidden by mutableStateOf<Set<String>>(sp.getStringSet("hidden", emptySet())?.toSet() ?: emptySet())
-        private set
-    var removed by mutableStateOf<Set<String>>(sp.getStringSet("removed", emptySet())?.toSet() ?: emptySet())
+    var removed by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    fun changeIconScale(v: Float) {
-        iconScale = v
-        sp.edit().putFloat("iconScale", v).apply()
+    init {
+        reload()
     }
 
-    fun changeGrid(c: Int, r: Int) {
-        columns = c
-        rows = r
-        sp.edit().putInt("columns", c).putInt("rows", r).apply()
+    fun reload() {
+        for ((k, d) in KarthikDefaults.all) nums[k] = sp.getFloat(k, d)
+        hidden = sp.getStringSet("hidden", emptySet())?.toSet() ?: emptySet()
+        removed = sp.getStringSet("removed", emptySet())?.toSet() ?: emptySet()
     }
 
-    fun changeThemeMode(mode: Int) {
-        themeMode = mode
-        sp.edit().putInt("themeMode", mode).apply()
+    fun num(key: String): Float = nums[key] ?: KarthikDefaults.all[key] ?: 0f
+
+    fun on(key: String): Boolean = num(key) >= 0.5f
+
+    fun put(key: String, value: Float) {
+        nums[key] = value
+        dirty.add(key)
+        handler.removeCallbacks(flusher)
+        handler.postDelayed(flusher, 200L)
     }
 
-    fun changeParallax(on: Boolean) {
-        parallax = on
-        sp.edit().putBoolean("parallax", on).apply()
+    fun putBool(key: String, enabled: Boolean) {
+        put(key, if (enabled) 1f else 0f)
     }
+
+    fun flush() {
+        handler.removeCallbacks(flusher)
+        if (dirty.isEmpty()) return
+        val e = sp.edit()
+        for (k in dirty) e.putFloat(k, num(k))
+        e.apply()
+        dirty.clear()
+    }
+
+    fun resetSettings() {
+        for (k in KarthikDefaults.settingKeys) put(k, KarthikDefaults.all[k] ?: 0f)
+        flush()
+    }
+
+    val iconScale: Float get() = num("iconScale")
+    val columns: Int get() = num("columns").toInt()
+    val rows: Int get() = num("rows").toInt()
+    val themeMode: Int get() = num("themeMode").toInt()
+    val parallax: Boolean get() = on("parallax")
 
     fun toggleHidden(cmp: String) {
         val next = if (cmp in hidden) hidden - cmp else hidden + cmp

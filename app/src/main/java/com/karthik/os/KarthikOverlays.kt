@@ -90,7 +90,7 @@ fun KarthikContextMenuOverlay(menu: KarthikMenuState, onDismiss: () -> Unit) {
     val progress = remember(menu) { Animatable(0f) }
     LaunchedEffect(menu) {
         KarthikHaptics.light(view)
-        progress.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium))
+        progress.animateTo(1f, kSpring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium))
     }
     val menuW = with(density) { 232.dp.toPx() }
     val rowH = with(density) { 46.dp.toPx() }
@@ -132,7 +132,7 @@ fun KarthikContextMenuOverlay(menu: KarthikMenuState, onDismiss: () -> Unit) {
                     alpha = p.coerceIn(0f, 1f)
                     transformOrigin = origin
                 }
-                .karthikGlass(RoundedCornerShape(22.dp), elevation = 18.dp, frost = 0.38f)
+                .karthikGlass(kRound(22.dp), elevation = 18.dp, frost = 0.38f)
         ) {
             menu.entries.forEachIndexed { i, item ->
                 KarthikMenuRow(item) {
@@ -184,7 +184,7 @@ fun KarthikFolderOverlay(
     val density = LocalDensity.current
     val progress = remember(folder.id) { Animatable(0f) }
     LaunchedEffect(folder.id) {
-        progress.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
+        progress.animateTo(1f, kSpring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
     }
     val panelBounds = remember { arrayOf(Rect.Zero) }
     val iconSize = 58.dp
@@ -208,7 +208,7 @@ fun KarthikFolderOverlay(
                     alpha = p.coerceIn(0f, 1f)
                 }
                 .onGloballyPositioned { panelBounds[0] = it.boundsInRoot() }
-                .karthikGlass(RoundedCornerShape(36.dp), elevation = 20.dp, frost = 0.30f)
+                .karthikGlass(kRound(36.dp), elevation = 20.dp, frost = 0.30f)
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -335,7 +335,7 @@ fun KarthikSpotlightOverlay(
     val focus = remember { FocusRequester() }
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
+        progress.animateTo(1f, kSpring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
         try {
             focus.requestFocus()
         } catch (e: Exception) {
@@ -383,7 +383,7 @@ fun KarthikSpotlightOverlay(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .karthikGlass(RoundedCornerShape(26.dp), elevation = 12.dp, frost = 0.30f)
+                    .karthikGlass(kRound(26.dp), elevation = 12.dp, frost = 0.30f)
                     .padding(vertical = 6.dp)
             ) {
                 BasicText(
@@ -469,7 +469,7 @@ fun KarthikWidgetPickerOverlay(widgets: KarthikWidgetController, onClose: () -> 
     val providers = remember { widgets.providers().sortedBy { it.loadLabel(ctx.packageManager).lowercase() } }
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+        progress.animateTo(1f, kSpring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
     }
     Box(Modifier.fillMaxSize()) {
         KarthikScrim(0.45f, onClose)

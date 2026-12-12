@@ -1,7 +1,5 @@
 package com.karthik.os
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,12 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,9 +45,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 
 private class KarthikLibRow(val header: String?, val app: KarthikAppInfo?)
 
@@ -96,7 +86,7 @@ fun KarthikLibraryPage(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .karthikGlass(RoundedCornerShape(26.dp), elevation = 8.dp, frost = 0.18f)
+                        .karthikGlass(kRound(26.dp), elevation = 8.dp, frost = 0.18f)
                 ) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(rows, key = { it.app?.cmp ?: ("h_" + it.header) }) { r ->
@@ -130,7 +120,7 @@ fun KarthikLibraryPage(
                         .align(Alignment.Center)
                         .padding(18.dp)
                         .fillMaxWidth()
-                        .karthikGlass(RoundedCornerShape(34.dp), elevation = 20.dp, frost = 0.28f)
+                        .karthikGlass(kRound(34.dp), elevation = 20.dp, frost = 0.28f)
                         .padding(16.dp)
                 ) {
                     BasicText(
@@ -181,7 +171,7 @@ private fun KarthikLibraryCards(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .karthikGlass(RoundedCornerShape(28.dp), elevation = 8.dp)
+                                    .karthikGlass(kRound(28.dp), elevation = 8.dp)
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -306,232 +296,5 @@ private fun KarthikLibListRow(
             overflow = TextOverflow.Ellipsis
         )
         if (badge > 0) KarthikBadge(badge)
-    }
-}
-
-// ------------------------------------------------------------------ Settings
-
-@Composable
-fun KarthikSettingsScreen(
-    vm: KarthikHomeViewModel,
-    lifecycle: Lifecycle,
-    onClose: () -> Unit,
-    onRequestWallpaperAccess: () -> Unit
-) {
-    val env = LocalKarthikEnv.current
-    val ctx = LocalContext.current
-    val prefs = vm.prefs
-    var listenerOn by remember { mutableStateOf(false) }
-    var showApps by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
-    DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                listenerOn = try {
-                    NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-                } catch (e: Exception) {
-                    false
-                }
-            }
-        }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
-    val txt = env.panelText
-    val sub = env.panelSub
-
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(if (env.dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f))
-                .pointerInput(Unit) { detectTapGestures { } }
-        )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("Settings", modifier = Modifier.weight(1f), style = karthikStyle(32, txt, FontWeight.Bold))
-                KarthikPill("Done", onClose)
-            }
-
-            KarthikCard {
-                BasicText("Icon size", style = karthikStyle(16, txt, FontWeight.Medium))
-                Slider(
-                    value = prefs.iconScale,
-                    onValueChange = { prefs.changeIconScale(it) },
-                    valueRange = 0.8f..1.15f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF0A84FF))
-                )
-                BasicText("Grid", style = karthikStyle(16, txt, FontWeight.Medium))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KarthikChip("4 columns", prefs.columns == 4) { prefs.changeGrid(4, prefs.rows) }
-                    KarthikChip("5 columns", prefs.columns == 5) { prefs.changeGrid(5, prefs.rows) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KarthikChip("5 rows", prefs.rows == 5) { prefs.changeGrid(prefs.columns, 5) }
-                    KarthikChip("6 rows", prefs.rows == 6) { prefs.changeGrid(prefs.columns, 6) }
-                }
-            }
-
-            KarthikCard {
-                BasicText("Appearance", style = karthikStyle(16, txt, FontWeight.Medium))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KarthikChip("Auto", prefs.themeMode == 0) { prefs.changeThemeMode(0) }
-                    KarthikChip("Light", prefs.themeMode == 1) { prefs.changeThemeMode(1) }
-                    KarthikChip("Dark", prefs.themeMode == 2) { prefs.changeThemeMode(2) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicText(
-                        "Wallpaper parallax",
-                        modifier = Modifier.weight(1f),
-                        style = karthikStyle(16, txt, FontWeight.Medium)
-                    )
-                    Switch(
-                        checked = prefs.parallax,
-                        onCheckedChange = { prefs.changeParallax(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF30D158))
-                    )
-                }
-            }
-
-            KarthikCard {
-                KarthikActionRow(
-                    "Notification badges",
-                    if (listenerOn) "Access granted" else "Tap to grant access", txt, sub
-                ) {
-                    try {
-                        ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) {
-                        // settings page unavailable
-                    }
-                }
-                KarthikActionRow(
-                    "Wallpaper access",
-                    if (vm.wallpaper != null) "Blurred glass uses your wallpaper" else "Allow for real backdrop blur",
-                    txt, sub, onRequestWallpaperAccess
-                )
-                KarthikActionRow("Set as default launcher", "Open Home settings", txt, sub) {
-                    try {
-                        ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) {
-                        try {
-                            ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (e2: Exception) {
-                            // nothing to open
-                        }
-                    }
-                }
-            }
-
-            KarthikCard {
-                KarthikActionRow(
-                    "Hide or show apps",
-                    "${prefs.hidden.size} hidden", txt, sub
-                ) { showApps = !showApps }
-                if (showApps) {
-                    for (app in vm.allApps) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            KarthikAppIcon(app.cmp, 34.dp, shadowDp = 0.dp)
-                            Spacer(Modifier.width(12.dp))
-                            BasicText(
-                                app.label,
-                                modifier = Modifier.weight(1f),
-                                style = karthikStyle(16, txt),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Switch(
-                                checked = app.cmp !in prefs.hidden,
-                                onCheckedChange = { vm.toggleHiddenApp(app.cmp) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF30D158))
-                            )
-                        }
-                    }
-                }
-            }
-
-            KarthikCard {
-                KarthikActionRow(
-                    if (confirmReset) "Tap again to confirm" else "Reset Home Screen layout",
-                    "Rebuilds pages, folders and dock", Color(0xFFFF453A), sub
-                ) {
-                    if (confirmReset) {
-                        vm.resetLayout()
-                        confirmReset = false
-                        onClose()
-                    } else {
-                        confirmReset = true
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun KarthikCard(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .karthikGlass(RoundedCornerShape(26.dp), elevation = 6.dp, frost = 0.30f)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun KarthikPill(label: String, onTap: () -> Unit) {
-    val touch = rememberKarthikTouch()
-    Box(
-        Modifier
-            .karthikGlass(RoundedCornerShape(50), touch, elevation = 4.dp, frost = 0.3f)
-            .squishy(touch, onTap = onTap)
-            .padding(horizontal = 20.dp, vertical = 10.dp)
-    ) {
-        BasicText(label, style = karthikStyle(16, LocalKarthikEnv.current.panelText, FontWeight.SemiBold))
-    }
-}
-
-@Composable
-private fun KarthikChip(label: String, selected: Boolean, onTap: () -> Unit) {
-    val touch = rememberKarthikTouch()
-    val env = LocalKarthikEnv.current
-    Box(
-        Modifier
-            .squishy(touch, onTap = onTap)
-            .background(
-                if (selected) Color(0xFF0A84FF) else env.panelText.copy(alpha = 0.12f),
-                RoundedCornerShape(50)
-            )
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-    ) {
-        BasicText(
-            label,
-            style = karthikStyle(15, if (selected) Color.White else env.panelText, FontWeight.Medium)
-        )
-    }
-}
-
-@Composable
-private fun KarthikActionRow(title: String, subtitle: String, titleColor: Color, subColor: Color, onTap: () -> Unit) {
-    val touch = rememberKarthikTouch()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .squishy(touch, pressedScale = 0.98f, onTap = onTap)
-            .padding(vertical = 4.dp)
-    ) {
-        BasicText(title, style = karthikStyle(16, titleColor, FontWeight.Medium))
-        BasicText(subtitle, style = karthikStyle(13, subColor))
     }
 }

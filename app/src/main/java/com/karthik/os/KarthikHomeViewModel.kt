@@ -81,6 +81,7 @@ class KarthikHomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        KarthikIcons.shape = prefs.num("iconShape").toInt()
         viewModelScope.launch {
             val apps = withContext(Dispatchers.IO) { KarthikAppLoader.load(app) }
             applyApps(apps)
@@ -481,7 +482,7 @@ class KarthikHomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             ctx.startActivity(intent, opts.toBundle())
             if (b != null) launchCenter = b.center
-            launching = true
+            launching = KarthikPhysics.launchAnim
         } catch (e: Exception) {
             launching = false
         }
@@ -506,6 +507,29 @@ class KarthikHomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun webSearch(query: String) {
         startSafe(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+    }
+
+    // ---------------------------------------------------------------- settings sync
+
+    /** Called when returning from the Settings app: pick up new prefs, hidden apps, reset requests. */
+    fun onPrefsChangedExternally() {
+        prefs.reload()
+        if (prefs.on("resetRequested")) {
+            prefs.put("resetRequested", 0f)
+            prefs.flush()
+            resetLayout()
+        }
+        if (ready) {
+            reconcile()
+            commit()
+        }
+    }
+
+    fun rebakeIcons(shape: Int) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { KarthikIcons.rebake(shape) }
+            KarthikIcons.bump()
+        }
     }
 
     // ---------------------------------------------------------------- wallpaper

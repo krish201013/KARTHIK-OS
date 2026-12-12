@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -80,7 +81,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -180,10 +183,16 @@ fun KarthikHomeScreen(
     }
     val density = LocalDensity.current
     SideEffect {
-        env.dark = dark
-        env.wallpaper = vm.wallpaper
-        env.parallaxMax = if (prefs.parallax && vm.wallpaper != null) with(density) { 20.dp.toPx() } else 0f
+        karthikApplyEnv(env, prefs, dark, vm.wallpaper, density)
+        KarthikPhysics.apply(prefs)
     }
+    LaunchedEffect(
+        vm.wallpaper, dark, prefs.num("glassBlur"), prefs.num("glassSat"),
+        prefs.num("glassTint"), prefs.num("glassFrost")
+    ) {
+        env.backdrop = withContext(Dispatchers.Default) { karthikBuildBackdrop(vm.wallpaper, prefs, dark) }
+    }
+    LaunchedEffect(prefs.num("iconShape")) { vm.rebakeIcons(prefs.num("iconShape").toInt()) }
     val ctx = LocalContext.current
     val view = LocalView.current
     SideEffect {
@@ -203,7 +212,7 @@ fun KarthikHomeScreen(
 }
 
 @Composable
-private fun KarthikWallpaperLayer() {
+internal fun KarthikWallpaperLayer() {
     val env = LocalKarthikEnv.current
     Box(
         Modifier
@@ -211,9 +220,9 @@ private fun KarthikWallpaperLayer() {
             .drawBehind {
                 val wp = env.wallpaper
                 if (wp != null) {
-                    drawKarthikWallpaper(wp.sharp, size.width, size.height, env.parallaxOffset(), env.parallaxMax, false)
+                    drawKarthikWallpaper(wp.sharp, size.width, size.height, env.parallaxOffset(), env.parallaxMax)
                 }
-                drawRect(Color.Black.copy(alpha = if (env.dark) 0.18f else 0f))
+                drawRect(Color.Black.copy(alpha = (env.wallDim + (if (env.dark) 0.08f else 0f)).coerceIn(0f, 0.8f)))
             }
     )
 }
@@ -281,7 +290,7 @@ private fun KarthikHomeBody(
 
     val launchState = animateFloatAsState(
         if (vm.launching) 1f else 0f,
-        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        kSpring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
         label = "launch"
     )
     LaunchedEffect(vm.launching) {
@@ -291,8 +300,8 @@ private fun KarthikHomeBody(
         }
     }
     val blurDp by animateDpAsState(
-        if (overlayOpen) 22.dp else 0.dp,
-        spring(stiffness = Spring.StiffnessMediumLow),
+        if (overlayOpen && prefs.on("overlayBlur")) 18.dp else 0.dp,
+        kSpring(stiffness = Spring.StiffnessMediumLow),
         label = "blur"
     )
 
@@ -366,23 +375,26 @@ private fun KarthikHomeBody(
     fun showEntryMenu(entry: KarthikEntry, rect: Rect) {
         val app = vm.appMap[entry.cmp]
         val list = ArrayList<KarthikMenuItem>()
+        val locked = prefs.on("lockLayout")
         if (entry.kind == KarthikKind.APP && app != null) {
             list.add(KarthikMenuItem("App Info", "\u24D8", false) { vm.openAppInfo(app.pkg) })
-            list.add(KarthikMenuItem("Edit Home Screen", "\u270E", false) { vm.enterJiggle() })
-            list.add(KarthikMenuItem("Remove from Home", "\u2212", false) { vm.removeFromHome(entry.id) })
+            if (!locked) list.add(KarthikMenuItem("Edit Home Screen", "\u270E", false) { vm.enterJiggle() })
+            if (!locked) list.add(KarthikMenuItem("Remove from Home", "\u2212", false) { vm.removeFromHome(entry.id) })
             if (!app.isSystem) {
                 list.add(KarthikMenuItem("Uninstall", "\u2715", true) { vm.uninstall(app.pkg) })
             }
-        } else {
+        } else if (!locked) {
             list.add(KarthikMenuItem("Edit Home Screen", "\u270E", false) { vm.enterJiggle() })
             list.add(KarthikMenuItem("Remove Folder", "\u2212", true) { vm.removeFromHome(entry.id) })
+        } else {
+            list.add(KarthikMenuItem("Open Folder", "\u203A", false) { vm.openFolderId = entry.id })
         }
         menu = KarthikMenuState(rect, list, entry)
     }
 
     fun showEmptyMenu(at: Offset) {
         val list = ArrayList<KarthikMenuItem>()
-        list.add(KarthikMenuItem("Edit Home Screen", "\u270E", false) { vm.enterJiggle() })
+        if (!prefs.on("lockLayout")) list.add(KarthikMenuItem("Edit Home Screen", "\u270E", false) { vm.enterJiggle() })
         list.add(KarthikMenuItem("Add Widget", "\uFF0B", false) {
             scope.launch { pagerState.animateScrollToPage(0) }
             vm.showWidgetPicker = true
@@ -482,7 +494,11 @@ private fun KarthikHomeBody(
                             onDragStart = { acc = 0f },
                             onDragEnd = {
                                 if (acc > 90.dp.toPx() && pagerState.currentPage < pageCount - 1) {
-                                    vm.showSpotlight = true
+                                    when (prefs.num("swipeDown").toInt()) {
+                                        0 -> vm.showSpotlight = true
+                                        1 -> karthikExpandNotifications(view.context)
+                                        else -> Unit
+                                    }
                                 }
                             },
                             onVerticalDrag = { _, dy -> acc += dy }
@@ -498,9 +514,24 @@ private fun KarthikHomeBody(
                     beyondViewportPageCount = 1,
                     flingBehavior = PagerDefaults.flingBehavior(
                         state = pagerState,
-                        snapAnimationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+                        snapAnimationSpec = kSpring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
                     )
                 ) { page ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val rel = (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                                val k = prefs.num("pageTilt")
+                                rotationY = rel * -22f * k
+                                cameraDistance = 14f * density.density
+                                transformOrigin = TransformOrigin(if (rel > 0f) 0f else 1f, 0.5f)
+                                val sc = 1f - 0.07f * minOf(1f, abs(rel)) * k
+                                scaleX = sc
+                                scaleY = sc
+                                alpha = 1f - 0.35f * minOf(1f, abs(rel)) * minOf(1f, k)
+                            }
+                    ) {
                     when {
                         page == 0 -> KarthikTodayPage(vm, widgets)
                         page == pageCount - 1 -> KarthikLibraryPage(
@@ -511,6 +542,7 @@ private fun KarthikHomeBody(
                         else -> KarthikHomePage(
                             pageIndex = page - 1,
                             vm = vm,
+                            pagerState = pagerState,
                             geo = geo,
                             cols = cols,
                             rows = rows,
@@ -522,17 +554,18 @@ private fun KarthikHomeBody(
                             onEmptyLong = { off -> showEmptyMenu(geo.grid.topLeft + off) }
                         )
                     }
+                    }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                KarthikPageDots(pageCount, pagerState.currentPage)
+            Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
+                if (prefs.on("showDots")) KarthikPageDots(pageCount, pagerState.currentPage)
             }
-            KarthikDock(
+            if (prefs.on("showDock")) KarthikDock(
                 vm = vm,
                 geo = geo,
                 badges = badges,
                 jiggleAngle = jiggleAngle,
-                onSwipeUp = { scope.launch { pagerState.animateScrollToPage(pageCount - 1) } },
+                onSwipeUp = { if (prefs.on("swipeUpDock")) scope.launch { pagerState.animateScrollToPage(pageCount - 1) } },
                 onTap = { e, r -> tapEntry(e, r) },
                 onLong = { e, r -> showEntryMenu(e, r) }
             )
@@ -604,12 +637,24 @@ private fun KarthikHomeBody(
             KarthikWidgetPickerOverlay(widgets) { vm.showWidgetPicker = false }
         }
         if (vm.showSettings) {
-            KarthikSettingsScreen(
-                vm = vm,
-                lifecycle = lifecycle,
-                onClose = { vm.showSettings = false },
-                onRequestWallpaperAccess = onRequestWallpaperAccess
-            )
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .pointerInput(Unit) { detectTapGestures { } }
+                )
+                KarthikSettingsContent(
+                    prefs = prefs,
+                    apps = vm.allApps,
+                    lifecycle = lifecycle,
+                    wallpaperOk = vm.wallpaper != null,
+                    onBack = { vm.showSettings = false },
+                    onRequestWallpaperAccess = onRequestWallpaperAccess,
+                    onResetLayout = { vm.resetLayout(); vm.showSettings = false },
+                    onToggleHidden = { vm.toggleHiddenApp(it) }
+                )
+            }
         }
     }
 }
@@ -618,6 +663,7 @@ private fun KarthikHomeBody(
 private fun KarthikHomePage(
     pageIndex: Int,
     vm: KarthikHomeViewModel,
+    pagerState: PagerState,
     geo: KarthikGeo,
     cols: Int,
     rows: Int,
@@ -629,10 +675,14 @@ private fun KarthikHomePage(
     onEmptyLong: (Offset) -> Unit
 ) {
     val density = LocalDensity.current
+    val env = LocalKarthikEnv.current
+    val prefs = vm.prefs
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cellW = maxWidth / cols
         val cellH = maxHeight / rows
-        val iconSize = minOf(60.dp * vm.prefs.iconScale, cellH * 0.62f, cellW * 0.78f)
+        val iconSize = minOf(60.dp * prefs.iconScale, cellH * 0.62f, cellW * 0.78f)
+        val pageWpx = with(density) { maxWidth.toPx() }
+        val depthPx = with(density) { 9.dp.toPx() }
         geo.iconDp = iconSize
         Box(
             Modifier
@@ -645,6 +695,8 @@ private fun KarthikHomePage(
         val pageEntries = vm.home.drop(start).take(cap)
         val dragId = vm.drag.id
         val folderTarget = vm.drag.folderTarget
+        val labelsOn = prefs.on("labels")
+        val labelSp = prefs.num("labelSize").toInt()
         pageEntries.forEachIndexed { i, e ->
             key(e.id) {
                 val col = i % cols
@@ -652,10 +704,34 @@ private fun KarthikHomePage(
                 val target = with(density) { IntOffset((cellW * col).roundToPx(), (cellH * row).roundToPx()) }
                 val off by animateIntOffsetAsState(
                     target,
-                    spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    kSpring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
                     label = "cell"
                 )
-                Box(Modifier.offset { off }) {
+                val appear = remember { Animatable(if (prefs.on("appear")) 0f else 1f) }
+                LaunchedEffect(Unit) {
+                    if (appear.value < 1f) {
+                        delay(col * 28L + row * 38L)
+                        appear.animateTo(1f, kSpring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
+                    }
+                }
+                val colF = (col - (cols - 1) / 2f) / (cols / 2f)
+                Box(
+                    Modifier
+                        .offset { off }
+                        .graphicsLayer {
+                            val a = appear.value
+                            val sc = 0.5f + 0.5f * a
+                            scaleX = sc
+                            scaleY = sc
+                            alpha = a.coerceIn(0f, 1f)
+                            // icons on the outside columns travel further, so a swipe ripples across the grid
+                            val rel = (pageIndex + 1 - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                            val par = env.parallaxOffset()
+                            val depth = prefs.num("depth")
+                            translationX = rel * pageWpx * 0.10f * colF * prefs.num("wave") - par.x * depthPx * depth
+                            translationY = -par.y * depthPx * depth
+                        }
+                ) {
                     val pkg = vm.appMap[e.cmp]?.pkg ?: ""
                     KarthikHomeCell(
                         entry = e,
@@ -663,7 +739,8 @@ private fun KarthikHomePage(
                         cellW = cellW,
                         cellH = cellH,
                         iconSize = iconSize,
-                        showLabel = true,
+                        showLabel = labelsOn,
+                        labelSp = labelSp,
                         badge = if (e.kind == KarthikKind.APP) (badges[pkg] ?: 0) else 0,
                         jiggle = vm.jiggle,
                         jiggleAngle = jiggleAngle,
@@ -696,7 +773,7 @@ private fun KarthikDock(
             .fillMaxWidth()
             .height(92.dp)
             .onGloballyPositioned { geo.dock = it.boundsInRoot() }
-            .karthikGlass(RoundedCornerShape(36.dp), elevation = 14.dp)
+            .karthikGlass(kRound(36.dp), elevation = 14.dp)
             .pointerInput(Unit) {
                 var acc = 0f
                 detectVerticalDragGestures(
@@ -721,6 +798,7 @@ private fun KarthikDock(
                             cellH = 92.dp,
                             iconSize = icon,
                             showLabel = false,
+                            labelSp = 11,
                             badge = if (e.kind == KarthikKind.APP) (badges[pkg] ?: 0) else 0,
                             jiggle = vm.jiggle,
                             jiggleAngle = jiggleAngle,
@@ -737,26 +815,37 @@ private fun KarthikDock(
     }
 }
 
-/** The icon that follows the finger with a slightly springy lag. Isolated so only it recomposes per move. */
+/**
+ * The dragged icon trails the finger on a spring. The lag between finger and icon acts as velocity:
+ * the icon leans into the motion and stretches along it, then settles with a wobble when you stop.
+ */
 @Composable
 private fun KarthikDragGhost(vm: KarthikHomeViewModel, geo: KarthikGeo) {
     val id = vm.drag.id ?: return
     val entry = vm.findEntry(id) ?: return
     val density = LocalDensity.current
     val target = vm.drag.finger + vm.drag.grab
-    val pos by animateOffsetAsState(
+    val pos = animateOffsetAsState(
         target,
-        spring(dampingRatio = 0.6f, stiffness = 700f),
+        kSpring(dampingRatio = 0.55f, stiffness = 520f),
         label = "ghost"
     )
     val sizePx = with(density) { geo.iconDp.toPx() }
     Box(
         Modifier
-            .offset { IntOffset((pos.x - sizePx / 2f).roundToInt(), (pos.y - sizePx / 2f).roundToInt()) }
+            .offset {
+                val p = pos.value
+                IntOffset((p.x - sizePx / 2f).roundToInt(), (p.y - sizePx / 2f).roundToInt())
+            }
             .graphicsLayer {
-                scaleX = 1.15f
-                scaleY = 1.15f
-                alpha = 0.95f
+                val lag = target - pos.value
+                val k = KarthikPhysics.tilt
+                val dist = lag.getDistance()
+                rotationZ = (lag.x / 26f).coerceIn(-14f, 14f) * k
+                val stretch = (dist / 700f).coerceIn(0f, 0.16f) * k
+                scaleX = 1.15f + stretch * 0.6f
+                scaleY = 1.15f - stretch * 0.4f
+                alpha = 0.96f
             }
     ) {
         KarthikTile(entry, geo.iconDp)

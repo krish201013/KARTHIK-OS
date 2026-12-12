@@ -60,6 +60,7 @@ class KarthikHomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.launching = false
+        vm.onPrefsChangedExternally()
         parallax.start()
         vm.reloadWallpaperIfNeeded(false)
     }
